@@ -1,0 +1,25 @@
+# Python 虚拟环境 / 缓存
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# pytest / Playwright 运行产物
+.pytest_cache/
+test-results/
+allure-results/
+.playwright-mcp/
+
+# Allure CLI 体积较大，不入库；安装方式见 README.md
+tools/allure/
+
+# IDE / 编辑器元数据（非源码）
+.idea/
+.codebuddy/
+.asdm/
+
+# 日志和系统文件
+*.log
+Thumbs.db
+.DS_Store
