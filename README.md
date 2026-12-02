@@ -5,7 +5,7 @@
 ## 目录结构
 
 ```
-asdm-aiauto-test/
+AI-AUTO-TESTING/
 ├── config/                     环境配置
 │   ├── config.ini              test1 / test2 / sit / saas 的地址、账号、超时
 │   └── read_config.py          读取 TEST_ENV，对外暴露 BASE_URL / EMAIL / PASSWORD 等
