@@ -5,7 +5,7 @@
 #   1. 从环境变量 TEST_ENV 读取运行环境（由 run.ps1 的 -Env 参数设置）
 #   2. 根据环境从 config.ini 读取对应段的 base_url / email / password
 #   3. 暴露模块级常量，供其他代码直接 import：
-#        ENV / BASE_URL / EMAIL / PASSWORD / DEFAULT_TIMEOUT_MS
+#        ENV / BASE_URL / EMAIL / PASSWORD / DEFAULT_TIMEOUT_MS / ORG_NAME
 #
 # 用法（其他代码）：
 #   from config.read_config import EMAIL, PASSWORD, BASE_URL
@@ -42,8 +42,11 @@ BASE_URL = _SECTION["base_url"]
 EMAIL = _SECTION["email"]
 PASSWORD = _SECTION["password"]
 DEFAULT_TIMEOUT_MS = int(_SECTION.get("timeout_ms", "30000"))
+# 组织项目用例的目标组织；留空表示由用例取控制台导航里的第一个组织
+ORG_NAME = _SECTION.get("org_name", "")
 print(f"当前运行环境：{ENV}")
 print(f"BASE_URL: {BASE_URL}")
 print(f"EMAIL: {EMAIL}")
 print(f"PASSWORD: {PASSWORD}")
 print(f"DEFAULT_TIMEOUT_MS: {DEFAULT_TIMEOUT_MS}")
+print(f"ORG_NAME: {ORG_NAME}")

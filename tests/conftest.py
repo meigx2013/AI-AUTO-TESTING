@@ -24,6 +24,16 @@ def base_url() -> str:
     return BASE_URL
 
 
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args):
+    """覆盖 pytest-playwright 的浏览器上下文参数。
+
+    平台界面跟随浏览器 locale 渲染（同一环境可切换 CN/EN），而页面对象
+    全部按中文文案定位，故显式固定为 zh-CN，避免默认 en-US 导致登录表单定位失败。
+    """
+    return {**browser_context_args, "locale": "zh-CN"}
+
+
 @pytest.fixture(autouse=True)
 def _apply_timeout(page: Page) -> None:
     """autouse：每条用例自动设置默认超时，无需在用例中声明。"""

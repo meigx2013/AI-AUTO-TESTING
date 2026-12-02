@@ -1,6 +1,6 @@
 # ASDM AI 自动化测试
 
-基于 **Python + pytest + Playwright + Allure** 的 Web UI 自动化测试工程，当前覆盖「智能体空间」的创建、资源关联、运行、搜索与删除流程。
+基于 **Python + pytest + Playwright + Allure** 的 Web UI 自动化测试工程，当前覆盖「智能体空间」的创建、资源关联、运行、搜索与删除，以及「组织项目」的创建与删除。
 
 ## 目录结构
 
@@ -13,16 +13,21 @@ AI-AUTO-TESTING/
 │   ├── base_page.py            所有页面对象基类（open、URL 断言）
 │   └── asdm/
 │       ├── login_page.py       登录（DOM 就绪即返回 + 超时重试）
-│       └── workspace/
-│           ├── workspaces_page.py        列表页：新建、搜索、删除
-│           └── workspace_detail_page.py  详情页：资源关联、触发运行
+│       ├── workspace/
+│       │   ├── workspaces_page.py        列表页：新建、搜索、删除
+│       │   └── workspace_detail_page.py  详情页：资源关联、触发运行
+│       └── project/
+│           └── projects_page.py          组织项目：控制台进入、新建、设置页校验/删除
 ├── tests/                      用例层
 │   ├── conftest.py             公共 fixture / hook：超时、环境过滤、失败截图
 │   └── asdm/
 │       ├── conftest.py         登录态 fixture（每条用例独立上下文）
-│       └── workspace/
-│           ├── conftest.py     临时智能体空间 fixture（创建 → 使用 → 清理）
-│           └── test_workspace_flow.py  业务用例，只做流程编排与断言
+│       ├── workspace/
+│       │   ├── conftest.py     临时智能体空间 fixture（创建 → 使用 → 清理）
+│       │   └── test_workspace_flow.py  业务用例，只做流程编排与断言
+│       └── project/
+│           ├── conftest.py     临时组织项目 fixture（创建 → 使用 → 清理）
+│           └── test_project_flow.py    项目创建/删除用例
 ├── pytest.ini                  pytest 参数、标记、Allure 输出配置
 ├── run.ps1                     Windows 一键运行脚本
 ├── requirements.txt            Python 依赖
@@ -34,6 +39,7 @@ AI-AUTO-TESTING/
 - `pages/` 只封装页面操作和页面断言；`tests/` 只做流程编排和业务断言。
 - 定位器优先级：`get_by_role` > `get_by_label` > `get_by_placeholder` > `get_by_text`，尽量避免硬写 XPath/CSS。
 - 每条用例独立登录态、独立创建临时智能体空间，结束后删除。
+- 组织项目用例使用桌面视口（1440×900）：平台在窄屏会把左侧栏收进抽屉，导致「组织单元设置」入口不可见。
 - 用例标记：
   - `@pytest.mark.query`：只读用例，生产环境（saas）可安全执行。
   - `@pytest.mark.mutation`：增删改、关联、触发运行，仅测试环境执行；saas 环境由 `conftest.py` 自动跳过。
@@ -82,7 +88,7 @@ allure serve allure-results
 
 ## 配置环境
 
-编辑 `config/config.ini` 中对应环境的 `base_url / email / password / timeout_ms`，然后通过 `-Env` 选择：
+编辑 `config/config.ini` 中对应环境的 `base_url / email / password / timeout_ms`，然后通过 `-Env` 选择。`org_name` 为组织项目用例的目标组织，留空时自动取控制台导航里的第一个组织：
 
 | 环境 | 说明 |
 | --- | --- |
