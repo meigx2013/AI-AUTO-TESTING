@@ -115,6 +115,12 @@ python -m pytest tests/asdm -v --tb=short
 python -m pytest tests/asdm -m query      # 只跑只读用例，可在生产环境执行
 ```
 
+## 录制脚本
+
+```powershell
+python -m playwright codegen https://asdm-sit.leansoftx.com/portal/
+```
+
 ## 查看报告与失败产物
 
 - Allure 报告数据：`allure-results/`
