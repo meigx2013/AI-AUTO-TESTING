@@ -53,9 +53,14 @@ def prepare_storage_state(browser: Browser, base_url: str) -> Path:
 
 @pytest.fixture(scope="session")
 def browser_context_args(browser_context_args: dict, prepare_storage_state: Path) -> dict:
-    """让所有用例的 context 自动加载已保存的登录态。"""
+    """浏览器上下文：加载登录态 + 固定中文 locale。
+
+    - storage_state：复用当前环境的登录态，避免重复登录
+    - locale=zh-CN：平台页面对象全部按中文文案定位，避免默认 en-US 导致定位失败
+    """
     context_args = browser_context_args.copy()
     context_args["storage_state"] = str(prepare_storage_state)
+    context_args["locale"] = "zh-CN"
     return context_args
 
 
