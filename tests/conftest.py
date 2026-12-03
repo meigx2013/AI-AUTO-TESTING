@@ -3,25 +3,78 @@
 # ============================================================
 # 作用：提供"全局公共"的 fixture 和 hook（所有用例都能用，不限于 ASDM）：
 #   1. base_url fixture          —— 覆盖 pytest-playwright 的 base_url，来自 read_config
-#   2. _apply_timeout            —— autouse，每条用例自动设置超时
-#   3. pytest_collection_modifyitems —— saas 环境自动跳过非 query 用例
-#   4. pytest_runtest_makereport hook —— 失败时把页面截图附加到 Allure 报告
+#   2. 登录态三件套              —— prepare_storage_state / browser_context_args / logged_in_page
+#   3. _apply_timeout            —— autouse，每条用例自动设置超时
+#   4. pytest_collection_modifyitems —— 按环境过滤用例：
+#      saas 只跑 query；sit / sit-admin 按 asdm_admin 目录隔离
+#   5. pytest_runtest_makereport hook —— 失败时把页面截图附加到 Allure 报告
 # ============================================================
 
 """测试公共 fixture：把配置与全局能力注入用例。"""
 
+from pathlib import Path
+
 import pytest
-from playwright.sync_api import Page
+from playwright.sync_api import Browser, Page, TimeoutError as PlaywrightTimeoutError
 
 import allure
 
-from config.read_config import BASE_URL, DEFAULT_TIMEOUT_MS, ENV
+from config.read_config import BASE_URL, DEFAULT_TIMEOUT_MS, EMAIL, ENV, PASSWORD
+from pages.asdm.login_page import LoginPage
+from utils.storage_state_manager import (
+    AUTH_FLOW_URL_RE,
+    LOGGED_IN_URL_RE,
+    STATE_CHECK_TIMEOUT_MS,
+    is_logged_in_page,
+    is_storage_state_valid,
+    login_and_save_state,
+    save_storage_state,
+    storage_state_path,
+)
 
 
 @pytest.fixture(scope="session")
 def base_url() -> str:
     """覆盖 pytest-playwright 的 base_url；须为 session，与其 browser_context_args 作用域一致。"""
     return BASE_URL
+
+
+@pytest.fixture(scope="session")
+def prepare_storage_state(browser: Browser, base_url: str) -> Path:
+    """准备当前环境的登录态文件：存在且有效则复用，否则重新登录并保存。
+
+    sit 与 sit-admin 各自生成独立 state 文件（按 ENV 名隔离），互不污染。
+    """
+    state_path = storage_state_path(ENV)
+    if is_storage_state_valid(browser, base_url, state_path):
+        return state_path
+    return login_and_save_state(browser, base_url, EMAIL, PASSWORD, state_path)
+
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args: dict, prepare_storage_state: Path) -> dict:
+    """让所有用例的 context 自动加载已保存的登录态。"""
+    context_args = browser_context_args.copy()
+    context_args["storage_state"] = str(prepare_storage_state)
+    return context_args
+
+
+@pytest.fixture
+def logged_in_page(page: Page, base_url: str, prepare_storage_state: Path) -> Page:
+    """每条用例独立上下文：加载 storageState 后跳过登录；失效时重登并刷新 state。"""
+    page.goto(base_url, wait_until="domcontentloaded", timeout=DEFAULT_TIMEOUT_MS)
+    try:
+        page.wait_for_url(AUTH_FLOW_URL_RE, timeout=STATE_CHECK_TIMEOUT_MS)
+    except PlaywrightTimeoutError:
+        # 页面未落到可判断的 URL，按失效处理
+        pass
+    if not is_logged_in_page(page):
+        login = LoginPage(page, base_url)
+        login.open()
+        login.login(EMAIL, PASSWORD)
+        page.wait_for_url(LOGGED_IN_URL_RE, timeout=DEFAULT_TIMEOUT_MS)
+        save_storage_state(page.context, prepare_storage_state)
+    return page
 
 
 @pytest.fixture(autouse=True)
@@ -31,12 +84,25 @@ def _apply_timeout(page: Page) -> None:
 
 
 def pytest_collection_modifyitems(config, items):
-    """生产环境(saas)自动跳过未打 query 标记的用例（增删改只允许在测试环境跑）。"""
-    if ENV == "saas":
-        skip = pytest.mark.skip(reason="生产环境只执行 query 标记的只读用例")
-        for item in items:
-            if "query" not in item.keywords:
-                item.add_marker(skip)
+    """按环境控制用例执行范围，防止不同权限环境互相串跑。
+
+    - saas：只跑 query 标记用例，且跳过超管用例
+    - sit-admin：只跑 asdm_admin 目录下的超管用例
+    - test1 / test2 / sit：只跑普通用例，跳过 asdm_admin 目录
+    """
+    for item in items:
+        path = str(item.fspath)
+        is_admin = "asdm_admin" in path
+
+        if ENV == "saas":
+            if "query" not in item.keywords or is_admin:
+                item.add_marker(pytest.mark.skip(reason="生产环境只执行 query 标记的只读用例"))
+        elif ENV == "sit-admin":
+            if not is_admin:
+                item.add_marker(pytest.mark.skip(reason="sit-admin 环境只执行超管用例"))
+        elif ENV in ("test1", "test2", "sit"):
+            if is_admin:
+                item.add_marker(pytest.mark.skip(reason="普通测试环境不执行超管用例"))
 
 
 @pytest.hookimpl(hookwrapper=True)

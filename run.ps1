@@ -6,7 +6,8 @@
 #   .\run.ps1                              默认 test2 环境，运行全部用例
 #   .\run.ps1 -Env test1                   测试环境 1，运行全部用例（增删改查）
 #   .\run.ps1 -Env test2                   测试环境 2，运行全部用例（增删改查）
-#   .\run.ps1 -Env sit                     测试环境 sit，运行全部用例（增删改查）
+#   .\run.ps1 -Env sit                     测试环境 sit，普通用户，跑 tests/asdm 用例
+#   .\run.ps1 -Env sit-admin               测试环境 sit，超级管理员，跑 tests/asdm_admin 用例
 #   .\run.ps1 -Env saas                    生产环境，只跑 query 标记的只读用例
 #   .\run.ps1 -Env test2 -Headed           有头模式，弹出浏览器窗口看操作过程
 #   .\run.ps1 -Env test2 -Headed -SlowSeconds 1  有头 + 每步慢放 1 秒
@@ -15,11 +16,12 @@
 #   .\run.ps1 -k MCP -PytestArgs '--maxfail=1','-q'   额外 pytest 参数用数组透传
 #
 # 参数说明：
-#   -Env          运行环境：test1 / test2 / sit / saas（默认 test2）。
+#   -Env          运行环境：test1 / test2 / sit / sit-admin / saas（默认 test2）。
 #                 会写入环境变量 TEST_ENV，由 config/read_config.py 读取，
 #                 再从 config/config.ini 拿到对应环境的 base_url / email / password。
-#                 saas 为生产环境，conftest 会自动跳过非 query 标记的用例；
-#                 test1 / test2 / sit 为测试环境，均执行全量用例。
+#                 sit 与 sit-admin 是同一站点的普通用户 / 超级管理员两个权限，
+#                 分别跑 tests/asdm 与 tests/asdm_admin 目录下的用例；
+#                 saas 为生产环境，conftest 会自动跳过非 query 标记的用例。
 #   -Headed       有头模式。默认无头（浏览器在后台跑，看不到界面）。
 #   -SlowSeconds  放慢操作速度，单位"秒"（可写小数，如 0.5），内部换算成毫秒。
 #   -Report       测试结束后启动 Allure 服务并打开报告网页。
@@ -34,8 +36,8 @@
 # ============================================================
 
 param(
-    [ValidateSet('test1', 'test2','sit', 'saas')]
-    [string]$Env = 'test2',          # 运行环境：test1 / test2 / sit / saas
+    [ValidateSet('test1', 'test2', 'sit', 'sit-admin', 'saas')]
+    [string]$Env = 'test2',          # 运行环境：test1 / test2 / sit / sit-admin / saas
     [switch]$Headed,                 # 是否弹出浏览器窗口
     [double]$SlowSeconds = 0,        # 每步慢放秒数（0 表示不慢放）
     [switch]$Report,                 # 是否打开 Allure 报告
@@ -60,8 +62,12 @@ if ($SlowSeconds -gt 0) {
 if ($K) { $args += @('-k', $K) }  # PowerShell 参数名大小写不敏感：-k 与 -K 等价
 $args += $PytestArgs
 
+# 按环境选择用例目录：sit-admin 跑超管用例，其余环境跑普通用例
+# conftest 的环境守卫会再做一层兜底，防止手动全量跑时串环境
+$testPath = if ($Env -eq 'sit-admin') { 'tests/asdm_admin' } else { 'tests/asdm' }
+
 # 执行测试；pytest.ini 已配置 trace/视频/截图/Allure 数据输出
-python -m pytest tests/asdm -v @args
+python -m pytest $testPath -v @args
 
 # 按需启动 Allure 报告服务（会阻塞，需手动关闭）
 if ($Report) {
