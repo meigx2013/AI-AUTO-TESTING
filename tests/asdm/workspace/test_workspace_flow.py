@@ -28,6 +28,19 @@ def test_link_resource(
 
 
 @pytest.mark.mutation
+def test_edit_workspace(workspaces_page: WorkspacesPage, editable_workspace) -> None:
+    old_name = editable_workspace.name
+    new_name = f"{old_name}-edited"
+    description = "E2E 编辑后的描述"
+    manual = "## E2E 编辑后的使用手册"
+
+    workspaces_page.edit_workspace(old_name, new_name, description, manual)
+    editable_workspace.name = new_name  # 让 teardown 按改名后的名称清理
+    workspaces_page.expect_workspace_visible(new_name)
+    workspaces_page.expect_workspace_fields(new_name, description, manual)
+
+
+@pytest.mark.mutation
 def test_run_workspace(
     detail_page: WorkspaceDetailPage, workspace: str
 ) -> None:

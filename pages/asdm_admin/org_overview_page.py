@@ -23,6 +23,18 @@ class OrgOverviewPage(BasePage):
         parts = urlsplit(self.base_url)
         self.page.goto(f"{parts.scheme}://{parts.netloc}/org-{org_id}/_overview/summary")
 
+    def open_by_name(self, org_name: str) -> None:
+        """经「组织与项目导航」弹窗按名称进入组织概览页。
+
+        任意页面均可调用（导航弹窗入口在 banner 常驻），供 teardown 清理使用。
+        """
+        self.page.get_by_role("button", name="打开组织与项目导航").click()
+        dialog = self.page.get_by_role("dialog", name="组织与项目")
+        expect(dialog).to_be_visible()
+        dialog.get_by_role("textbox", name="搜索组织或项目…").fill(org_name)
+        dialog.get_by_role("button", name=org_name, exact=True).click()
+        expect(self.page).to_have_url(re.compile(r"/org-[^/]+/_overview/summary"))
+
     # ---------- 断言 ----------
 
     def expect_loaded(self, org_name: str) -> None:
@@ -90,6 +102,27 @@ class OrgOverviewPage(BasePage):
         dialog.get_by_role("textbox", name="请输入项目名称").fill(name)
         dialog.get_by_role("button", name="创建项目", exact=True).click()
         expect(dialog).to_be_hidden()
+
+    def open_project_settings(self) -> None:
+        """打开「组织单元设置 → 项目」列表，用于删除项目。"""
+        if "_settings" not in self.page.url:
+            self.page.get_by_role("link", name="组织单元设置").click()
+        self.page.get_by_role("button", name="项目", exact=True).click()
+        expect(self.page.get_by_role("heading", name="组织单元设置")).to_be_visible()
+
+    def delete_project(self, name: str) -> None:
+        """在组织单元设置的项目列表中删除指定项目。
+
+        删除确认弹窗无 dialog 角色，用标题「确认删除」向上定位容器后点「删除」。
+        """
+        row = self.page.get_by_role("row").filter(
+            has=self.page.get_by_role("link", name=name, exact=True)
+        )
+        row.get_by_role("button", name="删除").click()
+        confirm = self.page.get_by_role("heading", name="确认删除").locator("xpath=../..")
+        expect(confirm).to_contain_text(name)
+        confirm.get_by_role("button", name="删除", exact=True).click()
+        expect(row).to_have_count(0)
 
     def open_project(self, name_pattern: str) -> None:
         """打开项目卡片进入项目页。"""

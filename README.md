@@ -8,7 +8,10 @@
 AI-AUTO-TESTING/
 ├── config/                     环境配置
 │   ├── config.ini              test1 / test2 / sit / saas 的地址、账号、超时
-│   └── read_config.py          读取 TEST_ENV，对外暴露 BASE_URL / EMAIL / PASSWORD 等
+│   ├── read_config.py          读取 TEST_ENV，对外暴露 BASE_URL / EMAIL / PASSWORD 等
+│   └── storage_state/          Playwright 登录态文件（gitignore，不入库）
+├── utils/                      公共工具
+│   └── storage_state_manager.py  storageState 保存、校验、失效重登、清理
 ├── pages/                      Page Object 页面层
 │   ├── base_page.py            所有页面对象基类（open、URL 断言）
 │   └── asdm/
@@ -38,7 +41,7 @@ AI-AUTO-TESTING/
 
 - `pages/` 只封装页面操作和页面断言；`tests/` 只做流程编排和业务断言。
 - 定位器优先级：`get_by_role` > `get_by_label` > `get_by_placeholder` > `get_by_text`，尽量避免硬写 XPath/CSS。
-- 每条用例独立登录态、独立创建临时智能体空间，结束后删除。
+- 每条用例独立浏览器上下文，复用 storageState 登录态（失效自动重登并刷新 state）；独立创建临时智能体空间，结束后删除。
 - 组织项目用例使用桌面视口（1440×900）：平台在窄屏会把左侧栏收进抽屉，导致「组织单元设置」入口不可见。
 - 用例标记：
   - `@pytest.mark.query`：只读用例，生产环境（saas）可安全执行。

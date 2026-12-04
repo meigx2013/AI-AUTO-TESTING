@@ -114,8 +114,9 @@ def test_create_top_org(
     """创建顶层组织：断言新组织出现在组织树，结束后清理。
 
     组织名带 uuid 后缀，每次运行唯一，不与已有数据冲突。
-    teardown 只做删除操作（确认弹窗关闭），因为删除后组织仍显示在树中是已知 bug
-    ASDM-SIT-001，专门的 pending_bug 用例负责追踪。
+    teardown 用 cleanup_org 删除组织、不断言其从树中消失：删除在后端是生效的，
+    只是前端不自动刷新（ASDM-SIT-001）。该显示问题的正确性断言由专门的
+    pending_bug 用例 test_delete_org_removes_from_tree 负责追踪。
     """
     org_name = f"E2E组织-{org_suffix}"
     platform_settings_page.open_org_tab()
@@ -123,23 +124,31 @@ def test_create_top_org(
         platform_settings_page.create_top_org(org_name, "E2E 自动化创建")
         platform_settings_page.expect_org_visible(org_name)
     finally:
-        platform_settings_page.open_org_tab()
-        if platform_settings_page.get_org_button(org_name).count():
-            platform_settings_page.open_delete_org_dialog(org_name)
-            platform_settings_page.confirm_delete_org(org_name)
+        platform_settings_page.goto_org_tab()
+        platform_settings_page.cleanup_org(org_name)
 
 
 @pytest.mark.mutation
 def test_create_child_org(
     platform_settings_page: PlatformSettingsPage, org_suffix: str
 ) -> None:
-    """创建子组织：顶层组织 → 组织操作菜单建子组织 → 断言子组织可见。"""
+    """创建子组织：顶层组织 → 组织操作菜单建子组织 → 断言子组织可见。
+
+    teardown 按「先删子组织 → 再删父组织」顺序清理。
+    """
     parent = f"E2E父组织-{org_suffix}"
     child = f"E2E子组织-{org_suffix}"
     platform_settings_page.open_org_tab()
-    platform_settings_page.create_top_org(parent, "E2E 父组织")
-    platform_settings_page.create_child_org_from_menu(parent, child, "E2E 子组织")
-    platform_settings_page.expect_org_visible(child)
+    try:
+        platform_settings_page.create_top_org(parent, "E2E 父组织")
+        platform_settings_page.create_child_org_from_menu(parent, child, "E2E 子组织")
+        platform_settings_page.expect_org_visible(child)
+    finally:
+        platform_settings_page.goto_org_tab()
+        # 子组织在折叠的父节点下不可见，先展开父组织再删子组织，最后删父组织（自底向上）
+        platform_settings_page.expand_org(parent)
+        platform_settings_page.cleanup_org(child)
+        platform_settings_page.cleanup_org(parent)
 
 
 @pytest.mark.mutation
@@ -148,16 +157,26 @@ def test_create_project_in_org(
     org_overview_page: OrgOverviewPage,
     org_suffix: str,
 ) -> None:
-    """在组织中新建项目：创建顶层组织 → 进入概览 → 新建项目 → 断言项目卡片可见。"""
+    """在组织中新建项目：创建顶层组织 → 进入概览 → 新建项目 → 断言项目卡片可见。
+
+    teardown 按「先删项目 → 再删组织」顺序清理。
+    """
     org_name = f"E2E项目组织-{org_suffix}"
     project_name = f"E2E项目-{org_suffix}"
     platform_settings_page.open_org_tab()
-    platform_settings_page.create_top_org(org_name, "E2E 项目组织")
-
-    platform_settings_page.open_org_overview(org_name)
-    org_overview_page.expect_loaded(org_name)
-    org_overview_page.create_project(project_name)
-    expect(org_overview_page.project_button(re.compile(project_name))).to_be_visible()
+    try:
+        platform_settings_page.create_top_org(org_name, "E2E 项目组织")
+        platform_settings_page.open_org_overview(org_name)
+        org_overview_page.expect_loaded(org_name)
+        org_overview_page.create_project(project_name)
+        expect(org_overview_page.project_button(re.compile(project_name))).to_be_visible()
+    finally:
+        # 先删项目，再删组织
+        org_overview_page.open_by_name(org_name)
+        org_overview_page.open_project_settings()
+        org_overview_page.delete_project(project_name)
+        platform_settings_page.goto_org_tab()
+        platform_settings_page.cleanup_org(org_name)
 
 
 @pytest.mark.mutation
@@ -202,40 +221,50 @@ def test_merge_org_increases_target_projects(
     source_projects = [f"E2E源项目1-{org_suffix}", f"E2E源项目2-{org_suffix}"]
     target_project = f"E2E目标项目-{org_suffix}"
 
-    # 1. 创建源组织 + 2 个项目
-    platform_settings_page.open_org_tab()
-    platform_settings_page.create_top_org(source, "E2E 合并源")
-    platform_settings_page.open_org_overview(source)
-    org_overview_page.expect_loaded(source)
-    for project in source_projects:
-        org_overview_page.create_project(project)
+    try:
+        # 1. 创建源组织 + 2 个项目
+        platform_settings_page.open_org_tab()
+        platform_settings_page.create_top_org(source, "E2E 合并源")
+        platform_settings_page.open_org_overview(source)
+        org_overview_page.expect_loaded(source)
+        for project in source_projects:
+            org_overview_page.create_project(project)
 
-    # 2. 创建目标组织 + 1 个项目
-    platform_settings_page.back_to_home()
-    platform_settings_page.open_platform_settings()
-    platform_settings_page.open_org_tab()
-    platform_settings_page.create_top_org(target, "E2E 合并目标")
-    platform_settings_page.open_org_overview(target)
-    org_overview_page.expect_loaded(target)
-    org_overview_page.create_project(target_project)
-    original_count = org_overview_page.get_project_count()
-    assert original_count == 1, f"目标组织初始项目数应为 1，实际 {original_count}"
+        # 2. 创建目标组织 + 1 个项目
+        platform_settings_page.back_to_home()
+        platform_settings_page.open_platform_settings()
+        platform_settings_page.open_org_tab()
+        platform_settings_page.create_top_org(target, "E2E 合并目标")
+        platform_settings_page.open_org_overview(target)
+        org_overview_page.expect_loaded(target)
+        org_overview_page.create_project(target_project)
+        original_count = org_overview_page.get_project_count()
+        assert original_count == 1, f"目标组织初始项目数应为 1，实际 {original_count}"
 
-    # 3. 合并源组织到目标组织
-    platform_settings_page.back_to_home()
-    platform_settings_page.open_platform_settings()
-    platform_settings_page.open_org_tab()
-    platform_settings_page.open_merge_dialog(source)
-    platform_settings_page.select_merge_target(target)
-    # 弹窗应显示将迁移 2 个项目
-    assert platform_settings_page.get_migrate_project_count() == 2, (
-        "合并弹窗中「将迁移的直属项目」应为 2"
-    )
-    platform_settings_page.confirm_merge()
+        # 3. 合并源组织到目标组织
+        platform_settings_page.back_to_home()
+        platform_settings_page.open_platform_settings()
+        platform_settings_page.open_org_tab()
+        platform_settings_page.open_merge_dialog(source)
+        platform_settings_page.select_merge_target(target)
+        # 弹窗应显示将迁移 2 个项目
+        assert platform_settings_page.get_migrate_project_count() == 2, (
+            "合并弹窗中「将迁移的直属项目」应为 2"
+        )
+        platform_settings_page.confirm_merge()
 
-    # 4. 断言目标组织项目数增加：1 → 3
-    platform_settings_page.open_org_overview(target)
-    org_overview_page.expect_loaded(target)
-    org_overview_page.expect_project_count(original_count + len(source_projects))
-    for project in source_projects:
-        expect(org_overview_page.project_button(re.compile(project))).to_be_visible()
+        # 4. 断言目标组织项目数增加：1 → 3
+        platform_settings_page.open_org_overview(target)
+        org_overview_page.expect_loaded(target)
+        org_overview_page.expect_project_count(original_count + len(source_projects))
+        for project in source_projects:
+            expect(org_overview_page.project_button(re.compile(project))).to_be_visible()
+    finally:
+        # 清理：合并后源组织已被软删除（无需清理）；源组织的项目已迁移到目标组织，
+        # 删目标组织的 3 个项目后再删目标组织
+        org_overview_page.open_by_name(target)
+        org_overview_page.open_project_settings()
+        for project in [target_project, *source_projects]:
+            org_overview_page.delete_project(project)
+        platform_settings_page.goto_org_tab()
+        platform_settings_page.cleanup_org(target)

@@ -64,6 +64,14 @@ class PlatformSettingsPage(BasePage):
         expect(self.page).to_have_url(re.compile(r"tab=Collections"))
         expect(self.page.get_by_role("heading", name="组织", level=2)).to_be_visible()
 
+    def goto_org_tab(self) -> None:
+        """直接用 URL 打开组织 Tab（任意页面可调，供 teardown 清理使用）。"""
+        parts = urlsplit(self.base_url)
+        self.page.goto(
+            f"{parts.scheme}://{parts.netloc}/server/_settings?tab=Collections"
+        )
+        expect(self.page.get_by_role("heading", name="组织", level=2)).to_be_visible()
+
     # ---------- 断言 ----------
 
     def expect_loaded(self) -> None:
@@ -89,10 +97,12 @@ class PlatformSettingsPage(BasePage):
 
         组织树无 role/treeitem 语义，用行容器 class + 组织名按钮过滤；
         这是全类唯一使用 CSS 的地方，避免 nth-child 路径。
+        子组织行嵌套在父组织行内，filter(has=) 会同时匹配祖先行，取 .last（最深层）
+        才是该组织自己的行，避免误点父组织的「组织操作」。
         """
         return self.page.locator("div.rounded-md.py-1.pr-1").filter(
             has=self.get_org_button(name)
-        )
+        ).last
 
     def open_org_operations(self, name: str) -> None:
         """打开指定组织行的「组织操作」菜单。"""
@@ -139,6 +149,17 @@ class PlatformSettingsPage(BasePage):
         self.submit_org_dialog()
         self.expect_org_visible(name)
 
+    def expand_org(self, name: str) -> None:
+        """展开组织节点，使子组织在树中可见。
+
+        子组织在折叠的父节点下不会渲染到 DOM，必须先展开父节点才能定位/删除子组织。
+        """
+        row = self._org_row(name)
+        expand = row.get_by_role("button", name="Expand")
+        if expand.count():
+            expand.click()
+            expect(row.get_by_role("button", name="Collapse")).to_be_visible()
+
     def create_child_org_from_menu(self, parent: str, name: str, description: str = "") -> None:
         """通过组织树的「组织操作 → 创建子组织」创建子组织。
 
@@ -148,11 +169,7 @@ class PlatformSettingsPage(BasePage):
         self.click_menu_item(self.MENU_CREATE_CHILD)
         self.fill_org_dialog(name, description)
         self.submit_org_dialog()
-        # 父节点若折叠则展开，确保子组织在树中可见
-        parent_row = self._org_row(parent)
-        expand = parent_row.get_by_role("button", name="Expand")
-        if expand.count():
-            expand.click()
+        self.expand_org(parent)
         self.expect_org_visible(name)
 
     def open_delete_org_dialog(self, name: str) -> None:
@@ -163,9 +180,13 @@ class PlatformSettingsPage(BasePage):
     def confirm_delete_org(self, name: str) -> None:
         """在删除确认弹窗中点「确认删除」，只断言弹窗关闭。
 
-        有子组织的父组织删除按钮会 disabled，需先迁移子组织。
+        弹窗先异步加载「删除预览」，加载期间确认删除按钮 disabled，须先等预览加载完；
+        加载完若仍有子组织/项目，按钮保持 disabled（须先删子组织与项目，自底向上）。
         """
         dialog = self.page.get_by_role("dialog").last
+        loading = dialog.get_by_text("正在加载删除预览")
+        if loading.count():
+            loading.wait_for(state="hidden")
         expect(dialog.get_by_role("button", name="确认删除", exact=True)).to_be_enabled()
         dialog.get_by_role("button", name="确认删除", exact=True).click()
         expect(dialog).to_be_hidden()
@@ -174,11 +195,23 @@ class PlatformSettingsPage(BasePage):
         """删除组织并按正确预期断言：组织应从树中消失。
 
         该断言当前受 bug ASDM-SIT-001 影响会失败（删除后仍显示在树中），
-        需等待产品修复；用于 teardown 清理时不调用本方法，改用 confirm_delete_org。
+        需等待产品修复；用于 teardown 清理时不调用本方法，改用 cleanup_org。
         """
         self.open_delete_org_dialog(name)
         self.confirm_delete_org(name)
         self.expect_org_absent(name)
+
+    def cleanup_org(self, name: str) -> None:
+        """清理用：删除单个组织（teardown 兜底，不验证删除功能）。
+
+        组织需当前在树中可见（子组织须先 expand 父节点），否则按已删除跳过。
+        删除按钮 disabled = 还有子组织/项目未删，confirm_delete_org 报错暴露，不静默跳过。
+        删除后不刷新断言树消失（删除后前端不自动刷新，见 ASDM-SIT-001）。
+        """
+        if not self.get_org_button(name).count():
+            return
+        self.open_delete_org_dialog(name)
+        self.confirm_delete_org(name)
 
     def open_merge_dialog(self, source: str) -> None:
         """打开「合并组织」弹窗（源组织 → 选择目标组织）。"""
