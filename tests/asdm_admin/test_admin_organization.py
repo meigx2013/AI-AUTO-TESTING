@@ -188,7 +188,7 @@ def test_delete_org_removes_from_tree(
 
     缺陷：ASDM-SIT-001 —— 删除成功但组织仍显示在树中。
     本用例按正确预期编写，当前会失败；缺陷修复后移除 pending_bug 标记。
-    关联缺陷记录：docs/defects/ASDM-SIT-001_组织删除后仍在树中.md
+    关联缺陷记录：docs/bug/ASDM-SIT-001_组织删除后仍在树中.md
     """
     org_name = f"E2E删除测试-{org_suffix}"
     platform_settings_page.open_org_tab()
